@@ -32,6 +32,7 @@ const state = {
 
 let map = null;
 let clusterLayer = null;
+let highlightRing = null;
 let markersByCode = new Map();
 let toastTimer = null;
 
@@ -69,7 +70,7 @@ function populateSelect(el, values, placeholder) {
 }
 
 // ---------------- Navegación ----------------
-function switchView(view) {
+function switchView(view, { skipMapFit = false } = {}) {
   state.view = view;
   document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   document.querySelectorAll(".section-view").forEach((s) => s.classList.toggle("hidden", s.id !== `view-${view}`));
@@ -77,8 +78,9 @@ function switchView(view) {
   if (view === "mapa") {
     if (!map) {
       initMap();
-      renderMapMarkers();
+      renderMapMarkers({ fit: !skipMapFit });
     } else {
+      map.invalidateSize();
       setTimeout(() => map.invalidateSize(), 60);
     }
   }
@@ -339,8 +341,10 @@ function openSampleModal(code, updateHash = true) {
     $("btnModalMap").addEventListener("click", () => {
       closeSampleModal();
       $("mapTipoFilter").value = "";
-      switchView("mapa");
-      setTimeout(() => focusSampleOnMap(m.codigo), 120);
+      switchView("mapa", { skipMapFit: true });
+      requestAnimationFrame(() => {
+        setTimeout(() => focusSampleOnMap(m.codigo), 80);
+      });
     });
   }
 
@@ -435,7 +439,14 @@ function initMap() {
   map.addLayer(clusterLayer);
 }
 
-function renderMapMarkers() {
+function clearHighlight() {
+  if (highlightRing && map) {
+    map.removeLayer(highlightRing);
+    highlightRing = null;
+  }
+}
+
+function renderMapMarkers({ fit = true } = {}) {
   if (!map || !clusterLayer) return;
   clusterLayer.clearLayers();
   markersByCode.clear();
@@ -486,15 +497,37 @@ function renderMapMarkers() {
     bounds.push([lat, lon]);
   }
 
-  if (bounds.length) map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12 });
+  if (fit && bounds.length) map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12 });
 }
 
 function focusSampleOnMap(code) {
-  renderMapMarkers();
-  const marker = markersByCode.get(String(code).toUpperCase());
-  if (!marker || !map) return;
+  if (!map || !clusterLayer) return;
+  map.invalidateSize();
+  clearHighlight();
+  renderMapMarkers({ fit: false });
+
+  const key = String(code).trim().toUpperCase();
+  const marker = markersByCode.get(key);
+  if (!marker) {
+    showToast(`La muestra ${key} no tiene coordenadas válidas.`);
+    return;
+  }
+
+  const targetLatLng = marker.getLatLng();
+  // Anillo dorado para destacar la muestra seleccionada
+  highlightRing = L.circleMarker(targetLatLng, {
+    radius: 15,
+    color: "#facc15",
+    weight: 3.5,
+    fillColor: "#fde047",
+    fillOpacity: 0.28,
+    interactive: false,
+  }).addTo(map);
+
+  // Centramos primero sin animación para que MarkerCluster desagrupe al instante
+  map.setView(targetLatLng, 16, { animate: false });
   clusterLayer.zoomToShowLayer(marker, () => {
-    map.setView(marker.getLatLng(), 15);
+    map.setView(targetLatLng, 16, { animate: true });
     marker.openPopup();
   });
 }
@@ -611,8 +644,8 @@ function bindEvents() {
     const btn = e.target.closest("[data-popup-code]");
     if (btn) openSampleModal(btn.dataset.popupCode);
   });
-  $("mapTipoFilter").addEventListener("change", renderMapMarkers);
-  $("fitMapBtn").addEventListener("click", renderMapMarkers);
+  $("mapTipoFilter").addEventListener("change", () => { clearHighlight(); renderMapMarkers({ fit: true }); });
+  $("fitMapBtn").addEventListener("click", () => { clearHighlight(); renderMapMarkers({ fit: true }); });
 
   // Cerrar modal & lightbox
   $("modalClose").addEventListener("click", closeSampleModal);
