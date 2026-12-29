@@ -33,6 +33,7 @@ const state = {
 let map = null;
 let clusterLayer = null;
 let highlightRing = null;
+let baseLayers = {};
 let markersByCode = new Map();
 let toastTimer = null;
 
@@ -389,37 +390,36 @@ function closeSampleModal() {
 function initMap() {
   const argenmap = L.tileLayer(
     "https://wms.ign.gob.ar/geoserver/gwc/service/tms/1.0.0/capabaseargenmap@EPSG%3A3857@png/{z}/{x}/{-y}.png",
-    { attribution: "IGN Argenmap", maxZoom: 18 }
+    { attribution: "IGN Argenmap", maxZoom: 20, maxNativeZoom: 18 }
   );
   const googleSat = L.tileLayer(
     "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
-    { attribution: "Google Satelital", maxZoom: 20 }
+    { attribution: "Google Satelital", maxZoom: 20, maxNativeZoom: 18 }
   );
   const googleHybrid = L.tileLayer(
     "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
-    { attribution: "Google Híbrido", maxZoom: 20 }
+    { attribution: "Google Híbrido", maxZoom: 20, maxNativeZoom: 18 }
   );
   const googleTerrain = L.tileLayer(
     "https://mt1.google.com/vt/lyrs=p&x={x}&y={y}&z={z}",
-    { attribution: "Google Terreno", maxZoom: 20 }
+    { attribution: "Google Terreno", maxZoom: 20, maxNativeZoom: 18 }
   );
+
+  baseLayers = {
+    "Argenmap (IGN)": argenmap,
+    "Google Satelital": googleSat,
+    "Google Híbrido": googleHybrid,
+    "Google Terreno": googleTerrain,
+  };
 
   map = L.map("mainMap", {
     center: [-24.728, -65.412],
     zoom: 7,
+    maxZoom: 20,
     layers: [argenmap],
   });
 
-  L.control.layers(
-    {
-      "Argenmap (IGN)": argenmap,
-      "Google Satelital": googleSat,
-      "Google Híbrido": googleHybrid,
-      "Google Terreno": googleTerrain,
-    },
-    null,
-    { position: "topright" }
-  ).addTo(map);
+  L.control.layers(baseLayers, null, { position: "topright" }).addTo(map);
 
   const legend = L.control({ position: "bottomright" });
   legend.onAdd = () => {
@@ -500,10 +500,23 @@ function renderMapMarkers({ fit = true } = {}) {
   if (fit && bounds.length) map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12 });
 }
 
+function activateBaseLayer(name) {
+  if (!map || !baseLayers[name]) return;
+  for (const [key, layer] of Object.entries(baseLayers)) {
+    if (key === name) {
+      if (!map.hasLayer(layer)) map.addLayer(layer);
+    } else if (map.hasLayer(layer)) {
+      map.removeLayer(layer);
+    }
+  }
+}
+
 function focusSampleOnMap(code) {
   if (!map || !clusterLayer) return;
   map.invalidateSize();
   clearHighlight();
+  // Al hacer zoom cercano en una muestra, activamos Google Híbrido para ver relieve/afloramiento
+  activateBaseLayer("Google Híbrido");
   renderMapMarkers({ fit: false });
 
   const key = String(code).trim().toUpperCase();
