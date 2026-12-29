@@ -1,4 +1,4 @@
-const CACHE_NAME = "litoteca-unsa-v2";
+const CACHE_NAME = "litoteca-unsa-v3";
 const SHELL = [
   "./",
   "./index.html",
